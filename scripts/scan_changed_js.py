@@ -4,7 +4,14 @@ import subprocess
 import sys
 import time
 import tempfile
+
 from pathlib import Path
+
+from scan_report import (
+    sanitize_report,
+    save_report,
+    ReportValidationError,
+)
 
 VALIDATOR = Path(__file__).with_name("check_scan_result.py")
 
@@ -161,6 +168,7 @@ def main():
 
     url = os.environ.get("SCANNER_URL", "").rstrip("/")
     key = os.environ.get("SCANNER_API_KEY")
+    report_directory = os.environ.get("SCAN_REPORT_DIR")
 
     if not url or not key:
         sys.exit(
@@ -225,6 +233,31 @@ def main():
         if not isinstance(report, dict) or report.get("success") is not True:
             sys.exit("Scan incomplete: unsuccessful scanner response.")
 
+        try:
+            if report_directory:
+                report_path = save_report(
+                    report,
+                    filename,
+                    report_directory
+                )
+
+                print(
+                    f"Sanitized report saved: {report_path.name}",
+                    flush=True
+                )
+            else:
+                sanitize_report(report, filename)
+
+        except ReportValidationError as error:
+            sys.exit(
+                f"Scan incomplete: report validation failed. {error}"
+            )
+
+        except OSError:
+            sys.exit(
+                "Scan incomplete: unable to preserve scan report."
+            )
+
         result = subprocess.run(
             [sys.executable, str(VALIDATOR)],
             input=body
@@ -232,6 +265,7 @@ def main():
 
         if result.returncode:
             return 1
+
 
     return 0
 

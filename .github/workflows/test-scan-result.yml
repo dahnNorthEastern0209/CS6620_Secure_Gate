@@ -42,13 +42,14 @@ jobs:
           check_result "One HIGH finding" '{"success":true,"summary":{"high":1}}' 1
           check_result "Unsuccessful scan" '{"success":false}' 1
 
-      - name: Run scanner retry unit tests
+      - name: Run scanner reliability and report tests
         shell: bash
         run: |
           python3 -m unittest discover \
             -s tests \
-            -p 'test_scanner_retry.py' \
+            -p 'test_*.py' \
             -v
+
   docker-scanner-test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
