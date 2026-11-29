@@ -29,3 +29,6 @@ certs/
 # Python generated files
 __pycache__/
 *.pyc
+
+# Python virtual environment
+.venv/

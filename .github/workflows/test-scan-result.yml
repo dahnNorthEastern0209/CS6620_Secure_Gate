@@ -20,6 +20,17 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          python3 -m pip install -r requirements.txt
+          python3 -m pip check
+
       - name: Verify scanner response handling
         shell: bash
         run: |
@@ -160,6 +171,7 @@ jobs:
           fi
 
       - name: Scan changed JavaScript using AWS
+        id: aws-scan
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -167,6 +179,17 @@ jobs:
           SCANNER_URL: ${{ vars.SCANNER_URL }}
           SCANNER_API_KEY: ${{ secrets.SCANNER_API_KEY }}
           SCANNER_CA_CERT: certs/yuzhe-lab-alb-cert.pem
+          SCAN_REPORT_DIR: ${{ runner.temp }}/securegate-scan-reports
         run: |
+          mkdir -p "$SCAN_REPORT_DIR"
           echo "Scanning pull request changes using AWS HTTPS scanner."
           python3 scripts/scan_changed_js.py "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Preserve sanitized AWS scan reports
+        if: ${{ always() && (steps.aws-scan.outcome == 'success' || steps.aws-scan.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: securegate-scan-reports-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/securegate-scan-reports/*.json
+          if-no-files-found: warn
+          retention-days: 7
