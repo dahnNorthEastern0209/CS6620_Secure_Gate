@@ -54,6 +54,3 @@ resource "aws_ssm_parameter" "reports_bucket" {
     Project = var.project
   }
 }
-
-
-
