@@ -210,9 +210,3 @@ def save_report(report, filename, report_directory):
         output.write("\n")
 
     return report_path
-
-
-
-
-
-
