@@ -36,6 +36,7 @@ resource "aws_instance" "scanner" {
     image             = local.image
     api_key_parameter = "/${var.project}/api-key"
     port              = var.scanner_port
+    reports_bucket    = var.reports_bucket
   })
   user_data_replace_on_change = true
 

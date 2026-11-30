@@ -21,6 +21,7 @@ module "compute" {
   target_group_arn          = module.loadbalancer.target_group_arn
   image_tag                 = var.image_tag
   instance_profile_name     = var.instance_profile_name
+  reports_bucket            = module.storage.reports_bucket_name
 }
 
 # Shared configuration for the other components (Lambda, GitHub Actions)

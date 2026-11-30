@@ -35,3 +35,8 @@ variable "scanner_port" {
   type    = number
   default = 3000
 }
+
+variable "reports_bucket" {
+  type    = string
+  default = ""
+}

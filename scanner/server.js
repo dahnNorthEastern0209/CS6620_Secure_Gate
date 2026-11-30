@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { scanCode, scanFile, scanDirectory } from './scanner.js';
 import { jsonErrorHandler, apiKeyAuth, concurrencyLimit } from './middleware/guards.js';
+import { registerReportRoutes } from './routes/reports.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -12,6 +13,7 @@ app.use(express.json({ limit: '1mb' }));
 app.use(jsonErrorHandler);
 app.use(apiKeyAuth);
 app.use(concurrencyLimit);
+registerReportRoutes(app);
 
 // Health check endpoint
 app.get('/health', (req, res) => {

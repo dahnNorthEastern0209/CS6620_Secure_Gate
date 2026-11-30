@@ -14,4 +14,5 @@ aws ecr get-login-password --region ${region} | \
 docker pull ${image}
 docker run -d --name scanner -p ${port}:${port} \
   -e SCANNER_API_KEY="$API_KEY" \
+  -e REPORTS_BUCKET="${reports_bucket}" -e AWS_REGION="${region}" \
   --restart unless-stopped ${image}
