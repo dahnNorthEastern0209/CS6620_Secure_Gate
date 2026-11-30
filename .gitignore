@@ -18,3 +18,16 @@ backend.hcl
 
 # Certificate(s)
 certs/
+
+
+
+# Additional Terraform exclusions
+*.tfplan
+*.tfvars.json
+
+# Local storage module dependency lock file
+/infra/modules/storage/.terraform.lock.hcl
+
+# Python generated files
+__pycache__/
+*.pyc
