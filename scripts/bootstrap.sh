@@ -26,6 +26,21 @@ fi
 aws s3api put-bucket-versioning --bucket "${BUCKET}" --region "${REGION}" \
   --versioning-configuration Status=Enabled
 
+# 1b. Scan reports bucket (created here because this Learner Lab blocks an S3 read
+#     that Terraform performs after creating a bucket; Terraform manages its settings)
+REPORTS_BUCKET="${PROJECT}-reports-${ACCOUNT}"
+if aws s3api head-bucket --bucket "${REPORTS_BUCKET}" 2>/dev/null; then
+  echo "Reports bucket exists: ${REPORTS_BUCKET}"
+else
+  if [ "${REGION}" = "us-east-1" ]; then
+    aws s3api create-bucket --bucket "${REPORTS_BUCKET}" --region "${REGION}" >/dev/null
+  else
+    aws s3api create-bucket --bucket "${REPORTS_BUCKET}" --region "${REGION}" \
+      --create-bucket-configuration LocationConstraint="${REGION}" >/dev/null
+  fi
+  echo "Created reports bucket: ${REPORTS_BUCKET}"
+fi
+
 # 2. Scanner API key in Parameter Store (never stored in code or Terraform state)
 PARAM="/${PROJECT}/api-key"
 if aws ssm get-parameter --name "${PARAM}" --region "${REGION}" >/dev/null 2>&1; then

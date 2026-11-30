@@ -4,20 +4,15 @@ locals {
   bucket_name = "${var.project}-reports-${data.aws_caller_identity.current.account_id}"
 }
 
-resource "aws_s3_bucket" "reports" {
-  bucket        = local.bucket_name
-  force_destroy = var.force_destroy
-
-  tags = {
-    Name    = local.bucket_name
-    Project = var.project
-    Purpose = "SecureGate scan reports"
-  }
+# The bucket is created by scripts/bootstrap.sh: this Learner Lab blocks
+# s3:GetBucketObjectLockConfiguration, which Terraform calls after creating a bucket.
+data "aws_s3_bucket" "reports" {
+  bucket = local.bucket_name
 }
 
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "reports" {
-  bucket = aws_s3_bucket.reports.id
+  bucket = data.aws_s3_bucket.reports.id
 
   rule {
     apply_server_side_encryption_by_default {
@@ -27,7 +22,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "reports" {
 }
 
 resource "aws_s3_bucket_public_access_block" "reports" {
-  bucket = aws_s3_bucket.reports.id
+  bucket = data.aws_s3_bucket.reports.id
 
   block_public_acls       = true
   block_public_policy     = true
@@ -37,7 +32,7 @@ resource "aws_s3_bucket_public_access_block" "reports" {
 
 
 resource "aws_s3_bucket_versioning" "reports" {
-  bucket = aws_s3_bucket.reports.id
+  bucket = data.aws_s3_bucket.reports.id
 
   versioning_configuration {
     status = "Enabled"
@@ -48,7 +43,7 @@ resource "aws_ssm_parameter" "reports_bucket" {
   name        = "/${var.project}/reports-bucket"
   description = "S3 bucket containing SecureGate scan reports"
   type        = "String"
-  value       = aws_s3_bucket.reports.bucket
+  value       = data.aws_s3_bucket.reports.bucket
 
   tags = {
     Project = var.project
