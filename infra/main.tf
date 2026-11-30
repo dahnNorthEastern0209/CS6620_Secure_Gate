@@ -54,3 +54,10 @@ module "monitoring" {
   scanner_cert_param = aws_ssm_parameter.alb_cert.name
   depends_on_scanner = module.loadbalancer.scanner_url
 }
+
+# Storage (David): S3 scan reports bucket (also publishes its name to Parameter Store)
+module "storage" {
+  source        = "./modules/storage"
+  project       = var.project
+  force_destroy = true # allows terraform destroy after the demo, even with reports inside
+}

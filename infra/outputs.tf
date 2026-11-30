@@ -43,3 +43,11 @@ output "scanner_public_ip" {
 output "ecr_repository_url" {
   value = module.compute.ecr_repository_url
 }
+
+output "reports_bucket_name" {
+  value = module.storage.reports_bucket_name
+}
+
+output "reports_bucket_param" {
+  value = module.storage.reports_bucket_param
+}
