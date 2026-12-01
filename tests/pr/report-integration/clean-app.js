@@ -1,3 +1,5 @@
+const password = "demo-only";
+
 function calculateTotal(price, quantity) {
     return price * quantity;
 }
