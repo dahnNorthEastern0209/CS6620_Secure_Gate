@@ -51,14 +51,17 @@ Content-Type: application/json
 ```
 
 ### Scan a File
-```
-POST /scan/file
-Content-Type: application/json
 
+Scans an existing file accessible to the scanner server.
+Use only authorized files in a controlled environment.
+
+```json
 {
-  "filepath": "./test-vulnerable.js"
+  "filepath": "./scanner.js"
 }
 ```
+
+Endpoint: `POST /scan/file`
 
 ### Scan a Directory
 ```
@@ -101,25 +104,44 @@ Content-Type: application/json
 
 ## Testing
 
-Use the included `test-vulnerable.js` file to test the scanner:
+The CI/CD pipeline generates clean and intentionally vulnerable
+JavaScript samples to verify scanner behavior and security gate
+enforcement.
+
+### Manual Scanner Testing
+
+The original comprehensive vulnerability fixture is preserved on
+the dedicated `test/scanner-vulnerability-fixture` branch.
+
+It is intentionally excluded from the deployable implementation
+to prevent vulnerable demonstration code from being packaged into
+the scanner container.
+
+The original fixture can also be retrieved from commit `05fe339`
+for authorized local testing:
 
 ```bash
-# Start the server
-node server.js
-
-# In another terminal, scan the test file
-curl -X POST http://localhost:3000/scan/file \
-  -H "Content-Type: application/json" \
-  -d '{"filepath": "./test-vulnerable.js"}'
+git show 05fe339:scanner/test-vulnerable.js > /tmp/test-vulnerable.js
 ```
+
+Do not commit the extracted vulnerable fixture to the main branch.
+
+Automated positive and negative security tests remain enabled.
+No security scanning exemptions are required.
 
 ## Project Structure
 
-```
-sast-scanner/
-├── server.js           # Express server with API endpoints
-├── scanner.js          # Core scanning logic
-├── package.json        # Dependencies and scripts
-├── test-vulnerable.js  # Sample vulnerable code for testing
-└── README.md           # This file
+```text
+scanner/
+├── server.js            # Express API server
+├── scanner.js           # Core vulnerability detection logic
+├── middleware/
+│   └── guards.js        # Authentication and request protection
+├── routes/
+│   └── reports.js       # Secure S3 report submission
+├── package.json         # Dependencies and scripts
+├── package-lock.json    # Locked dependency versions
+├── Dockerfile           # Scanner container build
+├── .dockerignore        # Docker build exclusions
+└── Readme.md            # Scanner documentation
 ```
