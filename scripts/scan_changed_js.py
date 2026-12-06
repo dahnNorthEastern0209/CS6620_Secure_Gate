@@ -141,6 +141,35 @@ def request_scan(curl_command, payload, filename):
 
         time.sleep(delay)
 
+def write_completion_manifest(manifest_path, files, gate_failed):
+    """Record completion of all intended JavaScript scans."""
+
+    manifest = {
+        "schemaVersion": 1,
+        "scanCompleted": True,
+        "filesExpected": len(files),
+        "filesScanned": len(files),
+        "securityGate": "FAIL" if gate_failed else "PASS",
+        "expectedFiles": files,
+    }
+
+    path = Path(manifest_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    temporary_path = path.with_name(path.name + ".tmp")
+
+    try:
+        with temporary_path.open("w", encoding="utf-8") as output:
+            json.dump(manifest, output, indent=2)
+            output.write("\n")
+
+        temporary_path.replace(path)
+
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+    print("Scan completion manifest saved.", flush=True)
 
 def main():
     if len(sys.argv) != 3:
@@ -150,6 +179,17 @@ def main():
 
     base, head = sys.argv[1:]
     revision_range = f"{base}...{head}"
+
+    manifest_path = os.environ.get("SCAN_MANIFEST_PATH")
+
+    if manifest_path:
+        Path(manifest_path).unlink(missing_ok=True)
+
+        if not os.environ.get("SCAN_REPORT_DIR"):
+            sys.exit(
+                "Scan incomplete: report directory is required "
+                "when using a completion manifest."
+            )
 
     paths = subprocess.check_output([
         "git", "diff", "--name-only", "-z", "--no-renames",
@@ -164,6 +204,14 @@ def main():
 
     if not files:
         print("No changed JavaScript files to scan.")
+
+        if manifest_path:
+            write_completion_manifest(
+                manifest_path,
+                files,
+                False
+            )
+
         return 0
 
     url = os.environ.get("SCANNER_URL", "").rstrip("/")
@@ -174,6 +222,8 @@ def main():
         sys.exit(
             "Scan incomplete: scanner URL or API key is missing."
         )
+
+    gate_failed = False
 
     for filename in files:
         print(f"Scanning {filename!r}", flush=True)
@@ -263,12 +313,26 @@ def main():
             input=body
         )
 
-        if result.returncode:
-            return 1
+        expected_status = (
+            1 if report["summary"]["high"] > 0 else 0
+        )
 
+        if result.returncode != expected_status:
+            sys.exit(
+                "Scan incomplete: unexpected validator result."
+            )
 
-    return 0
+        if expected_status == 1:
+            gate_failed = True
 
+    if manifest_path:
+        write_completion_manifest(
+            manifest_path,
+            files,
+            gate_failed
+        )
+
+    return 1 if gate_failed else 0
 
 if __name__ == "__main__":
     try:
