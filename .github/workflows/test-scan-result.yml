@@ -61,12 +61,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check out Yuzhe's scanner
+      - name: Check out corrected scanner
         uses: actions/checkout@v4
         with:
-          ref: e7e564887f3299639da3ff7c1a10c7ad0969a272
+          ref: d2d8b30dc5402751925e0447980c5cf54be5687b
           path: scanner-source
           persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run scanner JavaScript regression tests
+        working-directory: scanner-source/scanner
+        run: npm test
 
       - name: Build and start the scanner
         shell: bash

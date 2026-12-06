@@ -40,10 +40,10 @@ const vulnerabilityRules = [
     patterns: [
       { regex: /\.innerHTML\s*=\s*[^'"]/gi, desc: 'Dynamic innerHTML assignment' },
       { regex: /\.outerHTML\s*=\s*[^'"]/gi, desc: 'Dynamic outerHTML assignment' },
-      { regex: /document\.write\s*\(/gi, desc: 'Usage of document.write()' },
-      { regex: /document\.writeln\s*\(/gi, desc: 'Usage of document.writeln()' },
-      { regex: /\.insertAdjacentHTML\s*\(/gi, desc: 'Usage of insertAdjacentHTML()' },
-      { regex: /dangerouslySetInnerHTML/gi, desc: 'React dangerouslySetInnerHTML usage' }
+      { regex: /document\.write\s*\(/gi, desc: 'Unsafe document content writing' },
+      { regex: /document\.writeln\s*\(/gi, desc: 'Unsafe document line writing' },
+      { regex: /\.insertAdjacentHTML\s*\(/gi, desc: 'Unsafe HTML insertion' },
+      { regex: /\bdangerouslySetInnerHTML\s*[:=]/gi, desc: 'Unsafe React HTML assignment' }
     ],
     message: 'Potential XSS vulnerability. Sanitize user input before rendering in HTML.'
   },
@@ -109,12 +109,12 @@ const vulnerabilityRules = [
     name: 'Insecure Function Usage',
     severity: 'HIGH',
     patterns: [
-      { regex: /\beval\s*\(/g, desc: 'Usage of eval()' },
-      { regex: /\bexec\s*\(/g, desc: 'Usage of exec()' },
-      { regex: /\bexecSync\s*\(/g, desc: 'Usage of execSync()' },
-      { regex: /\bspawn\s*\([^)]*\$\{/g, desc: 'Unvalidated input in spawn()' },
-      { regex: /new\s+Function\s*\(/g, desc: 'Usage of new Function()' },
-      { regex: /child_process.*exec/g, desc: 'child_process exec usage' }
+      { regex: /\beval\s*\(/g, desc: 'Dynamic expression evaluation' },
+      { regex: /\bexec\s*\(/g, desc: 'Asynchronous shell command execution' },
+      { regex: /\bexecSync\s*\(/g, desc: 'Synchronous shell command execution' },
+      { regex: /\bspawn\s*\([^)]*\$\{/g, desc: 'Unvalidated process input' },
+      { regex: /new\s+Function\s*\(/g, desc: 'Dynamic function construction' },
+      { regex: /\bchild_process\s*\.\s*(?:exec|execSync)\s*\(/g, desc: 'Child process shell execution' },
     ],
     message: 'Insecure function detected. These functions can execute arbitrary code.'
   },
@@ -140,7 +140,7 @@ const vulnerabilityRules = [
       { regex: /createHash\s*\(\s*['"]sha1['"]\s*\)/gi, desc: 'SHA1 hash usage' },
       { regex: /crypto\.createCipher\s*\(/g, desc: 'Deprecated createCipher usage' },
       { regex: /crypto\.createDecipher\s*\(/g, desc: 'Deprecated createDecipher usage' },
-      { regex: /DES|RC4|RC2|Blowfish/gi, desc: 'Weak encryption algorithm' }
+      { regex: /\b(?:DES|RC4|RC2|Blowfish)\b/gi, desc: 'Weak encryption algorithm' }
     ],
     message: 'Weak cryptographic algorithm detected. Use stronger alternatives like SHA256 or AES-256.'
   }
@@ -163,13 +163,16 @@ export const scanCode = (code, filename = 'untitled.js') => {
 
   for (const rule of vulnerabilityRules) {
     for (const pattern of rule.patterns) {
-      let match;
-      const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
-      
-      while ((match = regex.exec(code)) !== null) {
+      const flags = pattern.regex.global
+        ? pattern.regex.flags
+        : pattern.regex.flags + 'g';
+
+      const regex = new RegExp(pattern.regex.source, flags);
+
+      for (const match of code.matchAll(regex)) {
         const lineNumber = getLineNumber(code, match.index);
         const lineContent = getLineContent(code, lineNumber);
-        
+
         vulnerabilities.push({
           id: rule.id,
           name: rule.name,
