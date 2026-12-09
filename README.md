@@ -1,6 +1,5 @@
 # SecureGate — Automated SAST Security Gate with Health Monitoring
 
-**Northeastern University | CS6620 Cloud Computing | Fall 2026**
 
 ## 1. Project Overview
 
@@ -8,7 +7,7 @@ SecureGate is a cloud-based automated security scanning platform that integrates
 
 The project addresses the risk of vulnerable source code entering software repositories without automated security checks. It combines GitHub Actions, a Dockerized JavaScript vulnerability scanner hosted on AWS, secure report storage, automated infrastructure provisioning, and operational health monitoring.
 
-The primary objective is to investigate how cloud infrastructure, automated security enforcement, reliability, and cost efficiency can be integrated into a single software development workflow.
+The objective is to investigate how cloud infrastructure, automated security enforcement, reliability, and cost efficiency can be integrated into a single software development workflow.
 
 ## 2. Team Members and Responsibilities
 
@@ -57,51 +56,60 @@ The primary objective is to investigate how cloud infrastructure, automated secu
 
 ## 4. System Architecture
 
-```mermaid
-flowchart TD
-    DEV[Developer] --> PR[GitHub Pull Request]
-    PR --> CI[GitHub Actions]
+![SecureGate — Final System Architecture](docs/images/securegate-final-architecture.png)
 
-    CI --> SEM[Semgrep SAST]
-    CI --> TEST[Local Docker and Regression Tests]
-    CI --> SCAN[Changed JavaScript Files]
+The final SecureGate architecture integrates automated security enforcement, cloud-based vulnerability scanning, secure report storage, and operational health monitoring. The architecture is organized into three primary operational flows.
 
-    SCAN -->|HTTPS and API Key| ALB[Application Load Balancer]
-    ALB -->|Port 3000| EC2[EC2 Docker Scanner]
+### Flow 1 — Automated Security Scanning and CI/CD Enforcement
 
-    ECR[Amazon ECR] -->|Versioned Docker Image| EC2
+- A developer creates or updates a GitHub pull request.
+- GitHub Actions executes Semgrep rule validation, Python regression tests, Docker scanner tests, and AWS security checks.
+- Changed JavaScript files are submitted through HTTPS to the Dockerized scanner hosted on Amazon EC2 behind an Application Load Balancer.
+- Scanner responses are validated, and HIGH-severity findings cause the security gate to fail.
+- Bounded retries and request timeouts handle temporary communication failures.
+- Required GitHub status checks enforce the security policy on the protected main branch.
 
-    EC2 -->|Scan Results| ALB
-    ALB --> VALID[Python Response Validation]
+Actual merge-blocking enforcement was verified in PR #16.
 
-    VALID --> GATE[Security Gate]
-    VALID --> REPORT[Sanitized Scan Reports]
+### Flow 2 — Secure Scan Report Processing and Storage
 
-    REPORT --> MANIFEST[Completion Manifest]
-    MANIFEST --> AGG[Report Aggregation]
+- Individual JSON scan results are validated and sanitized to remove sensitive source-code evidence.
+- A completion manifest confirms that all intended files have been processed.
+- Individual scan reports are combined into an aggregated JSON report.
+- Completed reports are submitted through the authenticated HTTPS `/reports` endpoint and stored in Amazon S3.
+- S3 provides AES256 server-side encryption, object versioning, and public access protection.
+- Available sanitized reports and completion metadata are also preserved as GitHub Actions artifacts.
 
-    AGG --> ART[GitHub Actions Artifacts]
-    AGG -->|HTTPS POST /reports| ALB
-    EC2 -->|Instance Role| S3[Encrypted Versioned S3 Bucket]
+Completed scans containing HIGH-severity findings can preserve their security reports without overriding the failed security decision.
 
-    EB[EventBridge] --> LAMBDA[AWS Lambda Health Check]
-    LAMBDA -->|HTTPS /health| ALB
-    LAMBDA --> CW[CloudWatch]
-    CW --> SNS[SNS Notifications]
+### Flow 3 — Automated Health Monitoring and Alerts
 
-    SSM[Parameter Store] --> EC2
-    SSM --> LAMBDA
-    ADMIN[Systems Manager] --> EC2
+- Amazon EventBridge schedules an AWS Lambda health-check function every five minutes by default.
+- Lambda checks the scanner's HTTPS `/health` endpoint.
+- CloudWatch collects execution logs and the `ScannerHealthy` custom metric, where 1 represents a healthy response and 0 represents an unsuccessful health check.
+- The CloudWatch alarm evaluates consecutive failed health checks and treats missing metric data as breaching when required during evaluation.
+- Amazon SNS is configured to provide failure and recovery notifications.
 
-    TF[Terraform] -.-> ALB
-    TF -.-> EC2
-    TF -.-> S3
-    TF -.-> LAMBDA
-```
+### Supporting AWS Infrastructure
 
 The Application Load Balancer provides a stable HTTPS endpoint independent of the scanner instance's IP address. GitHub Actions communicates with the scanner through this endpoint rather than accessing EC2 directly.
 
-Terraform provisions and configures the infrastructure through five integrated modules: network, compute, load balancer, monitoring, and storage.
+Amazon ECR stores versioned Docker images, and AWS Systems Manager Parameter Store provides scanner configuration and credentials. Amazon S3 also supports remote Terraform state management.
+
+Terraform provisions and configures the infrastructure through five integrated modules: network, compute, load balancer, monitoring, and storage. Existing Learner Lab IAM roles and bootstrap scripts support account-specific deployment requirements.
+
+### Current Implementation and Planned Improvements
+
+The current implementation uses a single Dockerized scanner running on EC2 in a public subnet with restricted security group access.
+
+Planned improvements include:
+
+- Moving the scanner into private subnets with appropriate outbound connectivity.
+- Deploying multiple scanner instances across Availability Zones.
+- Introducing an Auto Scaling group for automated instance replacement.
+- Expanding infrastructure failure detection and recovery testing.
+
+These improvements remain future work. The current system provides automated security enforcement, secure report preservation, and operational health monitoring but does not yet provide fully automated infrastructure recovery.
 
 ## 5. Technology Stack
 
@@ -137,6 +145,8 @@ CS6620_Secure_Gate/
 │   └── shell-injection.yml
 ├── certs/
 ├── docs/
+│   ├── images/
+│   │   └── securegate-final-architecture.png
 │   └── api-contract.md
 ├── infra/
 │   ├── modules/
@@ -178,13 +188,13 @@ CS6620_Secure_Gate/
 When a pull request is created or updated:
 
 1. GitHub Actions executes the configured security workflows.
-2. Semgrep performs static security analysis.
+2. Semgrep validates the custom static security rule against an intentional Python vulnerability fixture.
 3. Python and JavaScript regression tests validate scanner behavior.
 4. Changed JavaScript files are identified from the pull request.
 5. Each changed JavaScript file is submitted to the AWS scanner through HTTPS.
 6. Scanner responses are validated and sanitized.
 7. HIGH-severity findings cause the security check to fail.
-8. A completion manifest is generated after all intended scans finish successfully.
+8. A completion manifest is generated after all intended files have been successfully processed, regardless of whether the security gate passes or fails.
 9. Individual reports are combined into an aggregated report.
 10. The aggregated report is submitted to the AWS scanner's `/reports` endpoint for S3 storage.
 11. Sanitized reports and completion metadata are preserved as GitHub Actions artifacts.
@@ -206,7 +216,22 @@ SecureGate follows a fail-closed approach. An unsuccessful or incomplete scan mu
 
 Completed reports containing security findings can still be preserved even when the security gate fails.
 
-Repository branch protection and required status checks must be configured to enforce these results at merge time.
+### Protected Main Branch Enforcement
+
+The SecureGate main branch is protected by an active GitHub repository ruleset that requires pull requests and successful security status checks before merging.
+
+The following four checks are required:
+
+- `security-scan`
+- `test-scan-result`
+- `docker-scanner-test`
+- `aws-scanner-pr-check`
+
+Actual security enforcement was verified in [PR #16](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/16), where a HIGH-severity vulnerability caused the Docker and AWS scanner checks to fail and prevented the pull request from merging into main., where a HIGH-severity vulnerability caused the Docker and AWS scanner checks to fail and prevented the pull request from merging into main.
+
+The completed scan reports were  aggregated, submitted through HTTPS, and preserved in encrypted and versioned Amazon S3 storage despite the failed security decision.
+
+The temporary verification pull request was subsequently closed without merging.
 
 ## 8. Scanner API
 
@@ -475,7 +500,7 @@ EventBridge schedules an AWS Lambda function that checks the scanner's HTTPS hea
 
 Amazon SNS is configured to notify subscribers when the alarm enters an unhealthy state or returns to normal.
 
-The CI/CD pipeline independently handles temporary scanner failures through bounded retries and timeouts. If the scanner remains unavailable, the security gate fails closed instead of approving an incomplete scan.
+The CI/CD pipeline handles temporary scanner failures through bounded retries and timeouts. If the scanner remains unavailable, the security gate fails closed instead of approving an incomplete scan.
 
 The monitoring implementation is included in the repository. Availability, alarm transitions, and notification delivery depend on the active AWS environment and subscription configuration.
 
@@ -530,32 +555,73 @@ The following results were recorded during final integration testing.
 
 The final implementation passed the configured HIGH-severity enforcement policy. The seven MEDIUM findings remain documented findings and should not be interpreted as resolved vulnerabilities.
 
+### Final Main Branch Security Enforcement — PR #16
+
+| Metric | Result |
+|---|---|
+| JavaScript files scanned | 2/2 |
+| HIGH findings | 1 |
+| MEDIUM findings | 0 |
+| LOW findings | 0 |
+| Docker scanner security gate | FAIL — expected |
+| AWS scanner security gate | FAIL — expected |
+| Security gate exit code | 1 |
+| Scan completion manifest | Generated |
+| Report aggregation | Successful |
+| HTTPS report submission | HTTP 201 |
+| GitHub Actions artifact files | 4 |
+| S3 report size | 961 bytes |
+| AES256 encryption | Independently verified |
+| S3 object versioning | Independently verified |
+| Stored report contents | Matched workflow results |
+| Merge into main | Blocked |
+| Pull request disposition | Closed without merging |
+
+PR #16 introduced a dummy password into a temporary JavaScript test file. Both the Docker and AWS scanners  identified the HIGH-severity finding while continuing to scan the remaining JavaScript file.
+
+The required security checks prevented the pull request from merging into main. Even if the failed security gate, the completed scan reports were aggregated, submitted through HTTPS, and preserved in Amazon S3 and GitHub Actions artifacts.
+
+This experiment verified that SecureGate separates security enforcement from evidence preservation.
+
+Verification evidence:
+
+- [Final main branch security enforcement PR](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/16)
+- [Final security enforcement workflow](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/actions/runs/47987772536)
+
 ## 15. Development and Integration History
 
 | Pull Request | Contribution |
 |---|---|
-| [PR #6](../../pull/6) | AWS HTTPS security gate integration |
-| [PR #8](../../pull/8) | Bounded retries and automated reliability tests |
-| [PR #11](../../pull/11) | Scanner rule precision and JavaScript regression testing |
-| [PR #12](../../pull/12) | Final report pipeline integration |
-| [PR #13](../../pull/13) | End-to-end report and S3 verification |
-| [PR #14](../../pull/14) | Complete project integration into main |
+| [PR #6](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/6) | AWS HTTPS security gate integration |
+| [PR #8](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/8) | Bounded retries and automated reliability tests |
+| [PR #11](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/11) | Scanner rule precision and JavaScript regression testing |
+| [PR #12](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/12) | Final report pipeline integration |
+| [PR #13](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/13) | End-to-end report and S3 verification |
+| [PR #14](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/14) | Complete project integration into main |
+| [PR #15](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/15) | Final README and project documentation |
+| [PR #16](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/16) | Protected main branch security enforcement verification |
 
-PR #13 was intentionally closed without merging to keep temporary demonstration files separate from the final implementation.
+PR #13 and PR #16 were intentionally closed without merging to keep temporary demonstration files separate from the final implementation.
 
 ### Verification Evidence
 
-- [End-to-end verification workflow](../../actions/runs/47607987240)
-- [Final implementation verification workflow](../../actions/runs/47610623938)
-- [Final project integration PR](../../pull/14)
+- [End-to-end verification workflow](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/actions/runs/47607987240)
+- [Final implementation verification workflow](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/actions/runs/47610623938)
+- [Final project integration PR](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/14)
+- [Final security enforcement PR](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/16)
+- [Final security enforcement workflow](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/actions/runs/47987772536)
 
 ### Final Implementation Merge Commit
 
-```text
-9b335fe025b215b477b64f27def8263e338ec7a7
-```
+`9b335fe025b215b477b64f27def8263e338ec7a7`
 
 This commit represents the completed implementation merge before final documentation updates.
+
+### Final Security Enforcement Test Commit
+
+`943374d51d0450b605b6239f0547d67d7ac71705`
+
+This commit contains the temporary security enforcement fixtures used in PR #16. It was intentionally excluded from main.
 
 ## 16. Investigations and Lessons Learned
 
@@ -591,17 +657,27 @@ Cloud security, availability, operational complexity, and cost must be balanced,
 
 ### Public Subnet vs. Private Subnet
 
-The scanner currently runs in a public subnet due to AWS Learner Lab budget constraints.
+The scanner currently runs in a public subnet because of AWS Learner Lab budget constraints.
 
 Its security group restricts inbound scanner traffic to the Application Load Balancer. Administrative access is provided through AWS Systems Manager rather than SSH.
 
 A production deployment should move the scanner into private subnets and provide outbound connectivity through NAT gateways or appropriate VPC endpoints.
 
-### Single Scanner Instance
+### Single Scanner Instance and Automated Recovery
 
 The current deployment uses a single EC2 scanner instance.
 
 Although the load balancer provides a stable endpoint and health monitoring, it does not eliminate the availability risk associated with a single backend instance.
+
+Auto Scaling was identified as a stretch goal during project planning. The team prioritized completing and validating the core security objectives, including HTTPS integration, scanner reliability, vulnerability detection accuracy, report processing, secure storage, and protected-branch enforcement.
+
+Additional infrastructure redundancy would introduce further resource costs, configuration complexity, and testing requirements within the AWS Learner Lab environment.
+
+The current architecture provides operational failure detection and fail-closed security enforcement, but it does not automatically replace a terminated scanner instance.
+
+Future improvements would include EC2 state-change notifications, supported system status-check recovery actions, launch templates, Auto Scaling groups, and multi-AZ scanner redundancy.
+
+The existing use of Docker, Amazon ECR, Parameter Store, Terraform, and automated startup scripts provides a foundation for implementing reproducible instance replacement in the future.
 
 ### AWS Learner Lab Restrictions
 
@@ -611,34 +687,50 @@ The reports bucket is created through the bootstrap script because of restricted
 
 ### Scanner Coverage
 
-The custom scanner primarily evaluates JavaScript source code using rule-based detection.
+The custom scanner evaluates JavaScript source code using rule-based detection.
 
 Passing the security gate does not guarantee the absence of all vulnerabilities. False positives, false negatives, and unsupported vulnerability patterns remain possible.
 
 ## 18. Future Improvements
 
-- Private-subnet scanner deployment.
-- Multi-AZ scanner redundancy and Auto Scaling.
+### Infrastructure Availability and Recovery
+
+- Private-subnet scanner deployment with appropriate outbound connectivity.
+- EC2 state-change notifications through EventBridge and SNS.
+- Supported EC2 system status-check recovery actions.
+- EC2 launch templates and Auto Scaling groups.
+- Multi-AZ scanner redundancy.
+- Automated instance replacement and service recovery testing.
+
+### Deployment and Security
+
 - Automated commit-specific image deployment.
 - Dynamic alignment of CI and deployed scanner versions.
-- Expanded vulnerability detection.
-- Review and remediation of MEDIUM findings.
-- Concurrent-load and performance testing.
-- Expanded outage and recovery investigations.
+- Expanded Semgrep and JavaScript vulnerability detection coverage.
+- Review and remediation of MEDIUM-severity findings.
 - Production-grade IAM and certificate management.
+- Stronger isolation of trusted CI/CD validation code from pull request changes.
+
+### Performance and Operational Reliability
+
+- Concurrent-load and performance testing.
+- Scanner latency and throughput measurements.
+- Expanded outage and recovery investigations.
+- Recovery-time and infrastructure availability measurements.
+- Improved scan-history retrieval and report retention management.
 - Updated GitHub Actions dependencies.
 - Improved deployment portability and automated infrastructure validation.
 
 ## 19. Conclusion
 
-SecureGate demonstrates the integration of automated security enforcement, containerized cloud applications, Infrastructure as Code, secure report preservation, and operational monitoring.
+SecureGate shows the integration of automated security enforcement, containerized cloud applications, Infrastructure as Code, secure report preservation, and operational monitoring.
 
-The final implementation successfully passed 126 automated regression tests during integration testing and completed live AWS scanning, report aggregation, HTTPS report submission, and independent S3 storage verification.
+The final implementation passed 126 automated regression tests during integration testing and completed live AWS scanning, report aggregation, HTTPS report submission, and independent S3 storage verification.
 
-The complete team implementation was merged into the main branch through PR #14.
+The complete team implementation was merged into the main branch through PR #14. Final protected-branch security enforcement was verified through PR #16, where a HIGH-severity vulnerability caused the required scanner checks to fail and prevented the pull request from merging.
 
-This project highlights the importance of fail-closed security decisions, deployment version consistency, automated testing, cloud reliability, and cost-conscious infrastructure design.
+The completed security reports were preserved even with the failed security decision, showing the separation of vulnerability enforcement from evidence preservation.
 
----
+This project highlights the importance of fail-closed security decisions, deployment version consistency, automated testing, cloud reliability, infrastructure reproducibility, and cost-conscious architecture design.
 
-Developed as a group project for CS6620 Cloud Computing at Northeastern University.
+Although automated instance replacement and multi-AZ redundancy remain future improvements, SecureGate establishes a foundation for a more resilient and production-oriented cloud security platform.
