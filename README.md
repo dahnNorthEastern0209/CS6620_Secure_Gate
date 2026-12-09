@@ -14,7 +14,7 @@ The objective is to investigate how cloud infrastructure, automated security enf
 | Team Member | Responsibilities |
 |---|---|
 | David Ahn | CI/CD, Semgrep, security gate enforcement, HTTPS scanner integration, response validation, retry logic, scanner rule precision, report aggregation, S3 storage integration, regression testing, and final project integration |
-| Yuzhe Li | Docker, Amazon EC2, Amazon ECR, VPC networking, HTTPS Application Load Balancer, Terraform infrastructure, scanner deployment, report API, and infrastructure cost analysis |
+| Yuzhe Li | Docker, Amazon EC2, Amazon ECR, VPC networking, HTTPS Application Load Balancer, Terraform infrastructure, Terraform integration of all team modules into the root configuration and shared AWS deployment, scanner deployment, report API, and infrastructure cost analysis |
 | Nishnath Kandarpa | AWS Lambda, EventBridge, CloudWatch, SNS notifications, health monitoring, S3 scan-history retrieval, and reliability investigations |
 
 ## 3. Core Features
@@ -227,9 +227,9 @@ The following four checks are required:
 - `docker-scanner-test`
 - `aws-scanner-pr-check`
 
-Actual security enforcement was verified in [PR #16](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/16), where a HIGH-severity vulnerability caused the Docker and AWS scanner checks to fail and prevented the pull request from merging into main., where a HIGH-severity vulnerability caused the Docker and AWS scanner checks to fail and prevented the pull request from merging into main.
+Actual security enforcement was verified in [PR #16](https://github.com/dahnNorthEastern0209/CS6620_Secure_Gate/pull/16), where a HIGH-severity vulnerability caused the Docker and AWS scanner checks to fail and prevented the pull request from merging into main.
 
-The completed scan reports were  aggregated, submitted through HTTPS, and preserved in encrypted and versioned Amazon S3 storage despite the failed security decision.
+The completed scan reports were aggregated, submitted through HTTPS, and preserved in encrypted and versioned Amazon S3 storage despite the failed security decision.
 
 The temporary verification pull request was subsequently closed without merging.
 
@@ -417,12 +417,14 @@ The project uses Terraform and an existing AWS Learner Lab environment.
 
 1. Configure authorized AWS CLI credentials.
 2. Run `scripts/bootstrap.sh` to prepare the Terraform state bucket, reports bucket, Parameter Store API key, and backend configuration.
-3. Build and publish the scanner image to the appropriate ECR repository using a commit-specific image tag.
-4. Configure the Terraform variables, including the scanner image tag and monitoring email address.
-5. Initialize and review the Terraform deployment plan.
-6. Apply the approved infrastructure configuration.
-7. Configure GitHub Actions with the deployed scanner endpoint, certificate and API key.
-8. Verify the scanner health endpoint and ALB target health.
+3. Initialize Terraform with the remote backend (`terraform init -backend-config=backend.hcl`) and create the ECR repository first with `terraform apply -target=module.compute.aws_ecr_repository.scanner`. Terraform creates the repository, so the image cannot be pushed before this step.
+4. Build and publish the scanner image for `linux/amd64` to ECR, tagged with the commit SHA and `latest`.
+5. Configure the Terraform variables, including the scanner image tag and the monitoring email address (for example, `TF_VAR_alert_email`).
+6. Review the Terraform deployment plan.
+7. Apply the approved infrastructure configuration.
+8. Confirm the SNS subscription email so that alerts are delivered.
+9. Configure GitHub Actions with the deployed scanner endpoint, certificate and API key.
+10. Verify the scanner health endpoint and ALB target health.
 
 ### Terraform Validation
 
@@ -577,9 +579,9 @@ The final implementation passed the configured HIGH-severity enforcement policy.
 | Merge into main | Blocked |
 | Pull request disposition | Closed without merging |
 
-PR #16 introduced a dummy password into a temporary JavaScript test file. Both the Docker and AWS scanners  identified the HIGH-severity finding while continuing to scan the remaining JavaScript file.
+PR #16 introduced a dummy password into a temporary JavaScript test file. Both the Docker and AWS scanners identified the HIGH-severity finding while continuing to scan the remaining JavaScript file.
 
-The required security checks prevented the pull request from merging into main. Even if the failed security gate, the completed scan reports were aggregated, submitted through HTTPS, and preserved in Amazon S3 and GitHub Actions artifacts.
+The required security checks prevented the pull request from merging into main. Despite the failed security gate, the completed scan reports were aggregated, submitted through HTTPS, and preserved in Amazon S3 and GitHub Actions artifacts.
 
 This experiment verified that SecureGate separates security enforcement from evidence preservation.
 
